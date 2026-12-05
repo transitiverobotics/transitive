@@ -534,9 +534,15 @@ const grafanaAuthProxy = HttpProxy.createProxyServer({
 // ---------------------------------------------------------------------------
 // Main Routes
 
-/** Serve the js bundles of capabilities */
-app.use('/running/@transitive-robotics/_robot-agent',
-  express.static(cwd));
+/** Serve the js bundles of capabilities. _robot-agent is cloud+UI only (no
+ * registry package exists for it), so its bundles are served from here. Only
+ * expose the specific files clients fetch (dist bundles and package.json),
+ * not the whole working directory (which contains certs). */
+app.use('/running/@transitive-robotics/_robot-agent/dist',
+  express.static(path.join(cwd, 'dist'), {index: false, dotfiles: 'ignore'}));
+
+app.get('/running/@transitive-robotics/_robot-agent/package.json',
+  (req, res) => res.sendFile(path.join(cwd, 'package.json')));
 
 app.get('/running/:scope/:capName/*', (req, res) => {
   // log.debug(`getting ${req.path}`, req.query, req.params);
@@ -1817,6 +1823,17 @@ class _robotAgent extends Capability {
         res.json({});
       });
 
+    this.router.get('/admin/setLogLevel', requireAdmin, (req, res) => {
+      if (!req.query.level) {
+        res.status(400).end('missing level');
+      } else {
+        log.setLevel(req.query.level);
+        const msg = `Set log level to ${req.query.level}`;
+        console.log(msg);
+        res.end(msg);
+      }
+    });
+
 
     /* JWT-secured API, intended for back-end use by power users */
 
@@ -1879,17 +1896,6 @@ Mongo.init(() => {
 
   // routes used during the installation process of a new robot
   app.use('/install', installRouter);
-
-  app.get('/admin/setLogLevel', (req, res) => {
-    if (!req.query.level) {
-      res.status(400).end('missing level');
-    } else {
-      log.setLevel(req.query.level);
-      const msg = `Set log level to ${req.query.level}`;
-      console.log(msg);
-      res.end(msg);
-    }
-  });
 
   // to allow client-side routing:
   app.use('/*', (req, res) => {

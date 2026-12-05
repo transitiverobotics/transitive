@@ -83,6 +83,12 @@ const addSessions = (router, collectionName, secret, options = {}) => {
 
 /* -- Some express middlewares for authentication */
 
+/** Coerce a user-supplied value to a plain string, or undefined if it is not
+ * one. Guards against MongoDB operator injection: JSON bodies and query
+ * strings can carry objects/arrays (e.g., {"$ne":null}) which would otherwise
+ * be passed through into queries as operators. */
+const asString = (value) => (typeof value === 'string' ? value : undefined);
+
 /** simple middleware to check whether the user is logged in */
 const requireLogin = (req, res, next) => {
   // log.debug(req.session);
@@ -321,7 +327,9 @@ const addCapsRoutes = () => {
     log.debug('tokenSession', req.session);
 
     log.debug('get JWT from simple access token', req.body);
-    const {token, org, password} = req.body;
+    const token = asString(req.body.token);
+    const org = asString(req.body.org);
+    const password = asString(req.body.password);
     if (!token || !org || !password) {
       res.status(400).end('missing parameters');
       return;
@@ -329,6 +337,11 @@ const addCapsRoutes = () => {
 
     const accounts = Mongo.db.collection('accounts');
     const account = await accounts.findOne({_id: org});
+    if (!account) {
+      log.info('invalid token');
+      res.status(401).end('not authorized or invalid token');
+      return;
+    }
 
     // check token
     if (!account.capTokens[token]) {
@@ -1174,14 +1187,16 @@ class _robotAgent extends Capability {
       const fail = (error) =>
         res.clearCookie(COOKIE_NAME).status(401).json({error, ok: false});
 
-      if (!req.body.name || !req.body.password) {
+      const name = asString(req.body.name);
+      const password = asString(req.body.password);
+      if (!name || !password) {
         log.debug('missing credentials', req.body);
         return fail('no account name or password given');
         // on purpose not disclosing that the account doesn't exist
       }
 
       const accounts = Mongo.db.collection('accounts');
-      const account = await accounts.findOne({_id: req.body.name});
+      const account = await accounts.findOne({_id: name});
       if (!account) {
         log.info('no such account', req.body.name);
         return fail('invalid credentials');
@@ -1388,25 +1403,28 @@ class _robotAgent extends Capability {
       const fail = (error) =>
         res.clearCookie(COOKIE_NAME).status(401).json({error, ok: false});
 
-      if (!req.body.name || !req.body.password || !req.body.email) {
+      const name = asString(req.body.name);
+      const password = asString(req.body.password);
+      const email = asString(req.body.email);
+      if (!name || !password || !email) {
         log.debug('missing credentials', req.body);
         return fail('missing username, password, or email');
       }
 
       const accounts = Mongo.db.collection('accounts');
-      const account = await accounts.findOne({_id: req.body.name});
+      const account = await accounts.findOne({_id: name});
       if (account) {
         log.warn('account already exists', req.body.name);
         return fail('account already exists');
       }
 
       // sanitize request and create account
-      createAccount(_.pick(req.body, ['name', 'password', 'email']),
+      createAccount({name, password, email},
         (err, account) => {
           if (err) {
             return fail('account already exists');
           } else {
-            sendVerificationEmail(req.body.name);
+            sendVerificationEmail(name);
             login(req, res, {account, redirect: false});
           }
         });
@@ -1415,7 +1433,8 @@ class _robotAgent extends Capability {
     this.router.get('/verify', async (req, res) => {
       log.debug('verify', req.query);
 
-      const {id, code} = req.query;
+      const id = asString(req.query.id);
+      const code = asString(req.query.code);
 
       const fail = (error) => {
         log.debug(error);
@@ -1449,13 +1468,14 @@ class _robotAgent extends Capability {
       const fail = (error) =>
         res.clearCookie(COOKIE_NAME).status(401).json({error, ok: false});
 
-      if (!req.body.email) {
+      const email = asString(req.body.email);
+      if (!email) {
         log.debug('missing email', req.body);
         return fail('missing email');
       }
 
       const accounts = Mongo.db.collection('accounts');
-      const account = await accounts.findOne({verified: req.body.email});
+      const account = await accounts.findOne({verified: email});
       if (!account) {
         log.warn('no account for', req.body.email);
         return fail('no such account');
@@ -1468,7 +1488,9 @@ class _robotAgent extends Capability {
     this.router.post('/reset', async (req, res) => {
       log.debug('reset', req.body);
 
-      const {name, code, password} = req.body;
+      const name = asString(req.body.name);
+      const code = asString(req.body.code);
+      const password = asString(req.body.password);
 
       const fail = (error) => {
         log.debug(error);
@@ -1676,13 +1698,21 @@ class _robotAgent extends Capability {
       }
 
       const $set = {}
-      if (req.body.googleDomain != undefined) {
-        $set.googleDomain = req.body.googleDomain.split(',').map(domain => domain.trim());
+      const googleDomain = asString(req.body.googleDomain);
+      if (googleDomain != undefined) {
+        $set.googleDomain = googleDomain.split(',').map(domain => domain.trim());
       }
 
       const accounts = Mongo.db.collection('accounts');
 
       if (req.body.openId != undefined) {
+        // only accept a plain object here; strings/arrays would end up stored
+        // in the account document and could break later lookups
+        if (typeof req.body.openId !== 'object' || req.body.openId === null
+            || Array.isArray(req.body.openId)) {
+          res.status(400).json({error: 'invalid openId'});
+          return;
+        }
         $set.openId = req.body.openId;
         const account = await accounts.findOne({_id: req.session.user._id});
         if (!account.openId?.secret) {
@@ -1745,12 +1775,13 @@ class _robotAgent extends Capability {
         return res.clearCookie(COOKIE_NAME).status(401).json({error, ok: false});
       }
 
-      if (!req.body.name) {
+      const name = asString(req.body.name);
+      if (!name) {
         return fail('no account name given');
       }
 
       const accounts = Mongo.db.collection('accounts');
-      const account = await accounts.findOne({_id: req.body.name});
+      const account = await accounts.findOne({_id: name});
       if (!account) {
         return fail('no such account', req.body.name);
       }

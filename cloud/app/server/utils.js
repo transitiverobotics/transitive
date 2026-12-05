@@ -9,6 +9,18 @@ const log = getLogger('utils');
 
 log.setLevel('debug');
 
+/** Constant-time comparison of two strings. Use instead of `==`/`!=` when
+ * checking secrets (passwords, tokens, codes): loose equality coerces types
+ * (e.g., ['x'] == 'x' is true) and plain equality leaks timing information.
+ * Hashing both sides first avoids timingSafeEqual's equal-length requirement
+ * and any length leakage. */
+const safeEqual = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+};
+
 /** given a list of used numbers, find the next contiguous range of ports in the
 * given range that is not yet used */
 const getNextInRange = (allUsed, range, count = 1) => {
@@ -387,6 +399,7 @@ const changeServicePassword = {
 module.exports = {
   getNextInRange,
   getVersionRange,
+  safeEqual,
   ensureCapabilityDB,
   ensureHyperDXOrgSetup,
   ensureHyperDXAdminSetup,

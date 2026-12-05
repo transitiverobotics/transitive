@@ -3,6 +3,7 @@ const {randomId, getLogger} = require('@transitive-sdk/utils');
 const Mongo = require('@transitive-sdk/mongo');
 
 const {sendEmail} = require('./email');
+const {safeEqual} = require('./utils');
 
 const log = getLogger('accounts');
 log.setLevel('debug');
@@ -11,7 +12,7 @@ const SALT_ROUNDS = 10;
 
 /** Create a new account */
 const createAccount = async ({name, password, email, admin, verified}, cb) => {
-  if (name == 'bot') {
+  if (name === 'bot') {
     log.error('Sorry, the account name "bot" is reserved');
     return;
   }
@@ -53,7 +54,7 @@ const createAccount = async ({name, password, email, admin, verified}, cb) => {
 };
 
 const changePassword = async (name, password, cb = undefined) => {
-  if (name == 'bot') {
+  if (name === 'bot') {
     log.error('Sorry, the password of the reserved "bot" account cannot be changed');
     return;
   }
@@ -149,7 +150,7 @@ const verifyCode = async (userId, code) => {
     return {error: 'account does not exists'};
   }
 
-  if (code != account.verificationCode) {
+  if (!safeEqual(String(code), account.verificationCode)) {
     return {error: 'wrong code'};
   }
 

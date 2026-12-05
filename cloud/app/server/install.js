@@ -10,6 +10,7 @@ const { execSync } = require('child_process');
 
 const { getLogger, tryJSONParse } = require('@transitive-sdk/utils');
 const Mongo = require('@transitive-sdk/mongo');
+const { safeEqual } = require('./utils');
 
 const log = getLogger(module.id);
 log.setLevel('debug');
@@ -97,7 +98,7 @@ router.post('/csr', (req, res) => {
       const user = await accounts.findOne({_id: userid}, {projection: {robotToken: 1}});
 
       // verify secret robot token
-      if (!user || user.robotToken != req.query.token) {
+      if (!user || !safeEqual(user.robotToken, req.query.token)) {
         res.status(401).end('invalid userid or token');
         return;
       }

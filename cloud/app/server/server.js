@@ -25,7 +25,8 @@ const Mongo = require('@transitive-sdk/mongo');
 const ClickHouse = require('@transitive-sdk/clickhouse');
 
 const { waitForClickHouse, ensureClickouseDefaultPermissions, ensureHyperDXOrgSetup,
-  ensureHyperDXAdminSetup, changeServicePassword, ensureClickHouseMQTTHistoryUser }
+  ensureHyperDXAdminSetup, changeServicePassword, ensureClickHouseMQTTHistoryUser,
+  safeEqual }
   = require('./utils');
 const { COOKIE_NAME, TOKEN_COOKIE } = require('../common.js');
 const docker = require('./docker');
@@ -351,7 +352,7 @@ const addCapsRoutes = () => {
     }
 
     const permissions = account.capTokens[token];
-    if (password != permissions.password) {
+    if (!safeEqual(password, permissions.password)) {
       log.info('wrong password');
       res.status(401).end('not authorized or invalid token');
       return;
@@ -1517,7 +1518,7 @@ class _robotAgent extends Capability {
         return fail('Invalid reset request');
       }
 
-      if (account.reset.code != code) {
+      if (!safeEqual(String(account.reset.code), code)) {
         log.warn('Invalid reset code', name, code);
         return fail('Invalid reset code');
       }
@@ -1547,7 +1548,7 @@ class _robotAgent extends Capability {
       }
 
       // verify that payload matches logged in user
-      if (req.body.id != req.session.user._id) {
+      if (req.body.id !== req.session.user._id) {
         log.warn(`User ${req.session.user._id} tried to get a JWT for ${req.body.id}!`);
         res.status(400).end(JSON.stringify({error: 'Not authorized'}));
         return;

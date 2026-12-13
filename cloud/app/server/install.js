@@ -65,7 +65,8 @@ router.get('/files/:filename', (req, res) => {
   // prevent reading outside of the assets sub-folder
   const filename = req.params.filename;
   log.debug('/files', filename);
-  const text = fs.readFileSync(`assets/${filename}`).toString();
+  const base = path.parse(filename).base; // sanitize to avoid '..%2f' tricks
+  const text = fs.readFileSync(`assets/${base}`).toString();
   res.end(replaceVariables(text, req));
 });
 

@@ -99,8 +99,10 @@ const Capability = ({webComponent, capability, simple, jwtExtras = {}, ...props}
           (err, res) => {
             if (err) {
               log.error(err, res);
-              // logout();
               res?.error && setError(res.error);
+              if (res.action == 'logout') {
+                setTimeout(logout, 3000);
+              }
             } else {
               setJwtToken(res.token);
             }

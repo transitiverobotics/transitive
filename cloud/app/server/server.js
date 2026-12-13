@@ -95,7 +95,8 @@ const requireLogin = (req, res, next) => {
   // log.debug(req.session);
   if (!req.session || !req.session.user) {
     res.status(401).json({
-      error: 'Not authorized. You need to be logged in. Please log out and back in.'
+      error: 'Not authorized. You need to be logged in. Please log out and back in.',
+      action: 'logout',
     });
   } else {
     next();

@@ -92,7 +92,7 @@ router.post('/csr', (req, res) => {
         return;
       }
       const userid = match[1];
-      log.debug({userid, token: req.query.token});
+      // log.debug({userid, token: req.query.token});
 
       // find the record for that user
       const accounts = Mongo.db.collection('accounts');

@@ -4,7 +4,7 @@ import { FaTrashAlt, FaRegCopy, FaRegEye, FaRegEyeSlash } from 'react-icons/fa';
 
 import _ from 'lodash';
 
-import { getLogger, fetchJson, formatBytes } from '@transitive-sdk/utils-web';
+import { getLogger, fetchJson, formatBytes, tryJSONParse } from '@transitive-sdk/utils-web';
 import { ConfirmedButton } from './utils/ConfirmedButton';
 import { UserContext } from './Login.jsx';
 
@@ -215,6 +215,75 @@ const CredentialField = ({ label, value, name, type = 'text' }) => {
   );
 };
 
+
+/** SHow one cap-token with config */
+const CapToken = ({token, config}) => {
+
+  const [editing, setEditing] = useState(null);
+
+  const text = JSON.stringify(config, true, 2)
+
+  const save = () => {
+    try {
+      const newConfig = JSON.parse(editing);
+      if (_.isEqual(newConfig, config)) {
+        log.info('no change, not saving');
+        setEditing(null);
+        return;
+      }
+
+      log.debug('save', editing);
+      fetchJson(`/@transitive-robotics/_robot-agent/capsToken/${token}`,
+        (err, res) => {
+          if (err) {
+            log.error(err);
+          } else {
+            setEditing(null);
+            location.reload();
+          }
+        },
+        {body: {config: newConfig}});
+    } catch (e) {
+      log.debug('failed to save config:', e);
+    }
+  }
+
+  // return <div>
+  //   Config: <Button variant='link'
+  //     onClick={() => editing == null ? setEditing(text) : save()}>
+  //     {editing == null ? 'edit' : 'save'}
+  //   </Button>
+  //   <div>
+  //     { editing == null
+  //       ? <pre>{text}</pre>
+  //       : <textarea value={editing} onChange={(e) => setEditing(e.target.value)}></textarea>
+  //     }
+  //   </div>
+  // </div>;
+
+  return <Form.Group className="mb-3" controlId="configTextarea">
+    <Form.Label>Config <Button variant='link'
+        onClick={() => editing == null ? setEditing(text) : save()}>
+        {editing == null ? 'edit' : 'save'}
+      </Button>
+    </Form.Label>
+    { editing == null
+      ? <pre>{text}</pre>
+      : <>
+        <Form.Control as="textarea" rows={Object.keys(config).length + 2}
+          value={editing}
+          onChange={(e) => setEditing(e.target.value)}
+          required
+          isInvalid={tryJSONParse(editing) == null}
+          />
+        <Form.Control.Feedback type="invalid">
+          Invalid JSON
+        </Form.Control.Feedback>
+      </>
+    }
+  </Form.Group>;
+};
+
 /** list cap tokens and allow deleting them */
 const CapTokens = ({tokens, removeToken, session}) => {
 
@@ -231,14 +300,12 @@ const CapTokens = ({tokens, removeToken, session}) => {
       return <ListGroup.Item key={name}
         className="d-flex justify-content-between align-items-start"
       >
-        <div className="ms-2 me-auto">
+        <div className="ms-2 me-auto" style={{flex: '1 1 auto'}}>
           <div className="fw-bold">
-            <a href={link}>{name}</a></div>
+            <a href={link}>{name}</a>
+          </div>
           <div>{obj.device}/{obj.capability}</div>
-
-          {obj.config && <div>
-            Config: <pre>{JSON.stringify(obj.config, true, 2)}</pre>
-          </div>}
+          {obj.config && <CapToken token={name} config={obj.config} />}
         </div>
         {/* <button type="button" className="btn-close" aria-label="Close alert"
           style={{background: 'none', lineHeight: 0}}

@@ -1627,6 +1627,30 @@ class _robotAgent extends Capability {
       res.json({});
     });
 
+    // update a cap-token config
+    this.router.post('/capsToken/:tokenName', requireLogin, async (req, res) => {
+      if (!req.params.tokenName) {
+        res.status(400).end('missing tokenName');
+        return;
+      }
+
+      const config = req.body?.config
+      if (!config) {
+        res.status(400).end('missing config');
+        return;
+      }
+
+      log.debug('update config for capsToken', req.params.tokenName, config);
+
+      const set = {};
+      set[`capTokens.${req.params.tokenName}.config`] = config;
+      const accounts = Mongo.db.collection('accounts');
+      const updateResult = await accounts.updateOne(
+        {_id: req.session.user._id}, {$set: set});
+      log.debug({updateResult});
+      res.json({});
+    });
+
 
     this.router.get('/runningPackages', requireLogin, async (req, res) => {
       res.json(this.getLatestRunningVersions(req.session.user._id));

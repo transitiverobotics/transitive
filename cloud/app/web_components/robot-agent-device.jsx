@@ -127,7 +127,11 @@ const failsRequirements = (info, pkg) => {
 const OSInfo = ({info}) => {
   if (!info) return <div></div>;
 
-  const geoInfo = [info.geo?.city, info.geo?.country].filter(Boolean).join(', ');
+  const geoInfo = [
+      info.geo?.city,
+      info.geo?.state || info.geo?.region,
+      info.geo?.country || info.geo?.countryLong
+    ].filter(Boolean).join(', ');
 
   return <div>
     Device

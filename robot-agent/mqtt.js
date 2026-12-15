@@ -334,21 +334,14 @@ const staticInfo = () => {
 const getGeoIP = async () => {
   // get geolocation and add to info
   try {
-    const ipResponse = await fetch('https://api.ipify.org?format=json');
-    if (ipResponse.ok) {
-      const ipData = await ipResponse.json();
-      log.debug('got IP info:', ipData);
-      if (ipData.ip) {
-        data.update(`${AGENT_PREFIX}/info/ip`, ipData.ip);
-        // use the IP address to get geo info
-        const geoResponse = await fetch(`https://api.hackertarget.com/geoip/?q=${ipData.ip}&output=json`);
-        if (geoResponse.ok) {
-          const geo = await geoResponse.json();
-          log.debug('got geo info:', geo);
-          data.update(`${AGENT_PREFIX}/info/geo`, geo);
-        }
-      }
+    const response = await fetch('https://geoip.transitiverobotics.com');
+    if (!response.ok) {
+      throw new Error(`Response status: ${response.status}`);
     }
+
+    const geo = await response.json();
+    log.debug('got geoip info:', geo);
+    data.update(`${AGENT_PREFIX}/info/geo`, geo);
   } catch (error) {
     log.warn('Error getting geoIP:', error);
   }

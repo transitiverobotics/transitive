@@ -6,6 +6,7 @@ const cors = require('cors');
 const path = require('path');
 const http = require('http');
 const zlib = require('zlib');
+const { createPrivateKey } = require('crypto');
 
 const jwt = require('jsonwebtoken');
 const fetch = require('node-fetch'); // TODO: use native
@@ -288,6 +289,7 @@ const updatePkgUsage = _.throttle(async (allHeartbeats) => {
 // ----------------------------------------------------------------------
 
 const app = express();
+app.set('trust proxy', 1);
 
 /* log all requests when debugging */
 // app.use((req, res, next) => {
@@ -432,14 +434,7 @@ fs.readFile(grafanaJWKPath, {encoding: 'utf8'},
       return;
     }
 
-    // must match the one used in ensure_certs/generate_jwks.js
-    const algorithm = {
-      name: 'ECDSA',
-      namedCurve: 'P-384',
-    };
-
-    grafanaPrivateJWK = await crypto.subtle.importKey(
-      'jwk', json, algorithm, false, ['sign']);
+    grafanaPrivateJWK = createPrivateKey({ key: json, format: 'jwk' });
   });
 
 /** A route that accepts a JWT and responds with a new JWT for Grafana, signed

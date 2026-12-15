@@ -3,6 +3,7 @@
 */
 
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -16,6 +17,15 @@ const log = getLogger(module.id);
 log.setLevel('debug');
 
 const router = express.Router();
+
+/** Rate limiter */
+router.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 200, // limit each IP to these many requests per windowMs
+  message: 'Too many requests from this IP, please try again later.',
+  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
+  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
+}));
 
 /** replace all [VAR] occurences in `text` with the value of VAR in env, created
   from request parameters */

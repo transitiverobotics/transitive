@@ -27,7 +27,7 @@ x-cloud: &shared_cloud
     - shared
   volumes:
     - /var/run/docker.sock:/var/run/docker.sock
-    - ${TR_VAR_DIR:-.}/certs:/etc/mosquitto/certs
+    - ${TR_VAR_DIR:-.}/certs:/certs
     - ${TR_VAR_DIR:-.}/jwks/private.jwk:/jwks/private.jwk
   logging:
     driver: local
@@ -47,7 +47,9 @@ x-mosquitto: &shared_mosquitto
   # env_file:
   #   - .env
   volumes:
-    - ${TR_VAR_DIR:-.}/certs:/mosquitto/certs
+    - ${TR_VAR_DIR:-.}/certs/ca.crt:/mosquitto/certs/ca.crt
+    - ${TR_VAR_DIR:-.}/certs/server.crt:/mosquitto/certs/server.crt
+    - ${TR_VAR_DIR:-.}/certs/server.key:/mosquitto/certs/server.key
     - ${TR_VAR_DIR:-.}/mqtt_persistence:/persistence
   ports:
     - 8883:8883
@@ -149,9 +151,16 @@ services:
   proxy:
     image: transitiverobotics/proxy:latest
     restart: always
+    depends_on:
+      ensure_certs:
+        condition: service_completed_successfully
     volumes:
       - ${TR_VAR_DIR:-.}/greenlock.d:/app/greenlock.d
       - ${TR_VAR_DIR:-.}/proxy_persistent:/app/persistent
+      - ${TR_VAR_DIR:-.}/certs/server.crt:/app/certs/server.crt
+      - ${TR_VAR_DIR:-.}/certs/server.key:/app/certs/server.key
+      - ${TR_VAR_DIR:-.}/certs/ca.crt:/app/certs/ca.crt
+      - ${TR_VAR_DIR:-.}/certs/old/ca.crt:/app/certs/old/ca.crt
     env_file:
       - .env
     ports:
@@ -201,6 +210,9 @@ services:
 
   clickhouse:
     image: transitiverobotics/clickhouse:latest
+    depends_on:
+      ensure_certs:
+        condition: service_completed_successfully
     env_file:
       - .env
     environment:
@@ -209,7 +221,8 @@ services:
     volumes:
       - ${TR_VAR_DIR:-.}/hyperdx/ch_data:/var/lib/clickhouse
       - ${TR_VAR_DIR:-.}/hyperdx/ch_logs:/var/log/clickhouse-server
-      - ${TR_VAR_DIR:-.}/certs:/service/certs
+      - ${TR_VAR_DIR:-.}/certs/client.crt:/service/certs/client.crt
+      - ${TR_VAR_DIR:-.}/certs/client.key:/service/certs/client.key
     restart: always
     networks:
       - default
@@ -256,7 +269,8 @@ services:
     volumes:
       - ${TR_VAR_DIR:-.}/grafana:/var/lib/grafana
       - ${TR_VAR_DIR:-.}/jwks/public.jwks:/jwks/public.jwks
-      - ${TR_VAR_DIR:-.}/certs:/service/certs
+      - ${TR_VAR_DIR:-.}/certs/client.crt:/service/certs/client.crt
+      - ${TR_VAR_DIR:-.}/certs/client.key:/service/certs/client.key
     depends_on:
       clickhouse:
         condition: service_started

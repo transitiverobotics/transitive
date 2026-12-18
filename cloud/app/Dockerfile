@@ -8,7 +8,7 @@ RUN npm ci
 COPY . /app
 RUN npm run build
 
-RUN ln -s /etc/mosquitto/certs
+RUN ln -s /certs
 
 EXPOSE 9000
 ARG TR_HOST

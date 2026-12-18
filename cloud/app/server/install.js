@@ -80,7 +80,8 @@ router.get('/files/:filename', (req, res) => {
   res.end(replaceVariables(text, req));
 });
 
-/** sign the provided CSR (after verifying validity) */
+
+/** sign the provided CSR (after verifying validity and authenticatio) */
 router.post('/csr', (req, res) => {
   log.debug('/csr');
 
@@ -96,21 +97,43 @@ router.post('/csr', (req, res) => {
           ].join(' ')).toString('ascii');
 
       // get user id alleged by the certificate signing request
-      const match = stdout.match(/subject=CN = ([^:]*):d_.*/);
-      if (!match) {
+      const csrCNmatch = stdout.match(/subject=CN = ([^:]*:d_.*)/);
+      if (!csrCNmatch) {
         res.status(400).end('invalid signing request');
         return;
       }
-      const userid = match[1];
+
+      const userid = csrCNmatch[1].split(':')[0];
+      if (!userid) {
+        res.status(400).end('invalid signing request');
+        return;
+      }
       // log.debug({userid, token: req.query.token});
 
-      // find the record for that user
-      const accounts = Mongo.db.collection('accounts');
-      const user = await accounts.findOne({_id: userid}, {projection: {robotToken: 1}});
+      // Two verification options: using robot token or using existing client cert
+      const token = req.query.token;
+      const verifiedClientSubject = req.headers['x-client-cert-subject'];
 
-      // verify secret robot token
-      if (!user || !safeEqual(user.robotToken, req.query.token)) {
-        res.status(401).end('invalid userid or token');
+      if (token) {
+        // find the record for that user
+        const accounts = Mongo.db.collection('accounts');
+        const user = await accounts.findOne({_id: userid}, {projection: {robotToken: 1}});
+
+        // verify secret robot token
+        if (!user || !safeEqual(user.robotToken, req.query.token)) {
+          res.status(401).end('invalid userid or token');
+          return;
+        }
+      } else if (verifiedClientSubject) {
+        const cert = JSON.parse(verifiedClientSubject);
+
+        if (cert.subject.CN != csrCNmatch[1]) {
+          // purposefully non-descript error
+          res.status(401).end('not authorized');
+          return;
+        }
+      } else {
+        res.status(400).end('not authorized');
         return;
       }
 
@@ -123,8 +146,8 @@ router.post('/csr', (req, res) => {
     // sign the CSR
     execSync(['openssl x509 -req',
         `-in ${TMPDIR}/client.csr`,
-        '-CA /etc/mosquitto/certs/ca.crt',
-        '-CAkey /etc/mosquitto/certs/ca.key',
+        '-CA /certs/ca.crt',
+        '-CAkey /certs/ca.key',
         '-CAcreateserial',
         `-out ${TMPDIR}/client.crt`,
         '-days 36500'

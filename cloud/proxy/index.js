@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { Readable } = require('stream');
 const { execSync } = require('child_process');
+const { createSecureContext } = require('tls');
 const { IP2Location } = require('ip2location-nodejs');
 
 /** Catch all otherwise uncaught errors */
@@ -234,6 +235,53 @@ const getTarget = (req) => {
 
 // const httpRateLimiter = new RateLimiter(50, 60, 'http');
 
+/** Header the (validated) client certificate subject is passed to backends in */
+const CLIENT_CERT_HEADER = 'x-client-cert-subject';
+
+/** If the client presented a certificate that validates against our CA (see the
+ * production setup below), add its subject to a header that is forwarded to the
+ * backend. Client certificates are optional: requests without one, or with one
+ * that fails validation, are served as usual, just without the header.
+ */
+const setClientCertHeader = (req) => {
+  // strip any client-supplied copy of the header first, so clients can't spoof it
+  delete req.headers[CLIENT_CERT_HEADER];
+
+  const socket = req.socket;
+  if (socket?.authorized && typeof socket.getPeerCertificate === 'function') {
+    const cert = socket.getPeerCertificate();
+    if (cert && Object.keys(cert).length > 0) {
+      console.log(cert);
+      req.headers[CLIENT_CERT_HEADER] = JSON.stringify(cert || {});
+    }
+  }
+};
+
+
+/** look for CA files to load */
+const getCAFiles = () => {
+
+  const tryLoading = (filepath) => {
+
+    let clientCa;
+    try {
+      clientCa = fs.readFileSync(filepath);
+      // sanity check that it actually parses as a CA bundle
+      createSecureContext({ ca: clientCa });
+      console.log(`Loaded client CA from ${filepath}, client certificates will be validated if presented`);
+    } catch (e) {
+      console.warn(`Could not load client CA from ${filepath}: ${e.message}`);
+      clientCa = undefined;
+    }
+
+    return clientCa;
+  };
+
+  return ['ca', 'old/ca']
+    .map(name => tryLoading(`certs/${name}.crt`))
+    .filter(Boolean);
+};
+
 /** route the request */
 const handleRequest = async (req, res) => {
   // await httpRateLimiter.limit(req);
@@ -257,6 +305,9 @@ const handleRequest = async (req, res) => {
   // delete any X-WEBAUTH-USER headers, used internally to authenticate requests
   // to Grafana
   delete req.headers['x-webauth-user'];
+
+  // forward the validated client certificate subject (if any) to the backend
+  setClientCertHeader(req);
 
   console.log(`${req.socket.remoteAddress}: ${req.headers.host}${req.url} -> ${target}`);
 
@@ -289,6 +340,10 @@ const handleUpgrade = async (req, socket, head) => {
     req.destroy();
     return;
   }
+
+  // forward the validated client certificate subject (if any) to the backend
+  setClientCertHeader(req);
+
   proxy.ws(req, socket, head, {ws: true, target: `ws://${target}`});
 };
 
@@ -324,10 +379,30 @@ const updateConfig = () => {
 // -----------------------------------------------------------------------
 
 
+const CAs = getCAFiles();
+
 if (production) {
   // in production we use greenlock-express as the server to terminate SSL requests
 
   updateConfig();
+
+  // Optional client certificates: clients may present a certificate signed by
+  // the CA in certs/{ca,ca_old}.crt. When a client certificate validates, its subject is
+  // forwarded to backends in the x-client-cert-subject header.
+  if (CAs.length > 0) {
+    // greenlock builds the per-SNI TLS context itself (see
+    // @root/greenlock-express/sni.js) using only the server key/cert, and Node
+    // ignores a top-level `ca` option when a custom SNICallback supplies the
+    // context. So patch tls.createSecureContext to inject the client CA into
+    // the server contexts greenlock creates (recognizable by having a `key`).
+    const origCreateSecureContext = tls.createSecureContext;
+    createSecureContext = function(options) {
+      if (options?.key && !options.ca) {
+        options = { ...options, ca: CAs };
+      }
+      return origCreateSecureContext.call(this, options);
+    };
+  }
 
   require('greenlock-express').init(() => {
     // Greenlock Config
@@ -341,8 +416,13 @@ if (production) {
     };
   }).ready((glx) => {
 
-      // we need the raw https server
-      const server = glx.httpsServer(null, handleRequest);
+      // we need the raw https server; requestCert/rejectUnauthorized make
+      // client certificates optional: they are requested and validated against
+      // the CA (if loaded), but a missing or invalid certificate does not fail
+      // the handshake
+      const server = glx.httpsServer(
+        { requestCert: true, rejectUnauthorized: false },
+        handleRequest);
       // we'll proxy websockets too
       server.on('upgrade', handleUpgrade);
       server.listen(443, '0.0.0.0', function() {
@@ -385,5 +465,19 @@ if (production) {
   server.on('upgrade', handleUpgrade);
   server.listen(port);
   console.log(`listening on port ${port}`)
+
+  // Also run an HTTPs server, mostly for testing client cert
+  const https = require('https');
+  const options = {
+    key: fs.readFileSync('certs/server.key'),
+    cert: fs.readFileSync('certs/server.crt'),
+    ca: CAs,
+    requestCert: true,        // Ask for a cert during the TLS handshake
+    rejectUnauthorized: false // Don't drop connections that lack a cert
+  };
+  const sserver = https.createServer(options, handleRequest);
+  sserver.on('upgrade', handleUpgrade);
+  sserver.listen(443);
+  console.log(`https server listening on port 443`)
 }
 

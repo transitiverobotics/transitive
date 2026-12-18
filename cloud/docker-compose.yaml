@@ -48,6 +48,7 @@ x-mosquitto: &shared_mosquitto
   #   - .env
   volumes:
     - ${TR_VAR_DIR:-.}/certs/ca.crt:/mosquitto/certs/ca.crt
+    - ${TR_VAR_DIR:-.}/certs/old/ca.crt:/mosquitto/certs/ca_old.crt
     - ${TR_VAR_DIR:-.}/certs/server.crt:/mosquitto/certs/server.crt
     - ${TR_VAR_DIR:-.}/certs/server.key:/mosquitto/certs/server.key
     - ${TR_VAR_DIR:-.}/mqtt_persistence:/persistence

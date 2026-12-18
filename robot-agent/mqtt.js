@@ -20,10 +20,11 @@
 
 const fs = require('fs');
 const os = require('os');
-
 const assert = require('assert');
-const mqtt = require('mqtt');
 const { exec } = require('child_process');
+const { X509Certificate } = require('node:crypto');
+
+const mqtt = require('mqtt');
 const _ = require('lodash');
 
 const { parseMQTTTopic, mqttClearRetained, MqttSync, getLogger,
@@ -315,6 +316,19 @@ const staticInfo = () => {
 
   // placeholder for geo info
   info.geo = {};
+
+  // Read our current client certificate and report on it
+  try {
+    const filepath = fs.readFileSync(`${os.homedir()}/.transitive/certs/client.crt`);
+    const cert = (new X509Certificate(filepath)).toLegacyObject();
+    info.cert = {
+      CN: cert.subject.CN,
+      start: cert.valid_from,
+      end: cert.valid_to,
+    };
+  } catch (e) {
+    log.warn('Failed to read client certificate', e);
+  }
 
   exec('lsb_release -a', (err, stdout, stderr) => {
     if (!err) {

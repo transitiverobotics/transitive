@@ -528,7 +528,7 @@ const Device = (props) => {
   const sortedCapabilities = _.sortBy(canBeInstalledPkgs,
       pkg => new Date(pkg.date)).reverse();
   const betaCapabilitiesExist = sortedCapabilities.some(c => c.transitiverobotics.beta);
-  log.debug({sortedCapabilities});
+  // log.debug({sortedCapabilities});
 
   return <div>
     <div style={styles.row} className='position-relative'>
